@@ -35,7 +35,10 @@ build:
     # version comes out as 0.0.0.
     GIT_DEPTH: "0"
   script:
-    - uv build
+    # The wheel only: the sdist target packs the whole project directory, `.uv-cache` included,
+    # and the cache holds absolute symlinks (`/usr/local/bin/python3`) that tar refuses to unpack.
+    # Nothing here consumes an sdist - the packages install a wheel.
+    - uv build --wheel
     - ls -la dist/
   artifacts:
     paths:

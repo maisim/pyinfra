@@ -1,0 +1,57 @@
+# GitLab CI for this mirror of the project.
+#
+# Upstream runs the test suite on GitHub, and this repository does not duplicate it: it exists to
+# build and publish the wheel the packages of the atelier consume. They need a real version to
+# depend on - a git source resolves to `0.0.0.postN.dev0+<sha>`, which uv accepts for a project's
+# own requirement but which cannot satisfy the same requirement coming from a sibling package.
+#
+# Publishing is tag-driven: tag the commit, push the tag, and the version uv-dynamic-versioning
+# derives from it - `3.10.0.post1` for `v3.10.0.post1` - is what lands in the registry. A branch
+# push publishes nothing, so a version is never rebuilt over.
+
+stages:
+  - build
+  - publish
+
+default:
+  image: ghcr.io/astral-sh/uv:python3.12-trixie-slim
+  cache:
+    key:
+      files:
+        - uv.lock
+    paths:
+      - .uv-cache/
+  before_script:
+    - export UV_CACHE_DIR=.uv-cache
+    - export UV_LINK_MODE=copy
+    # The slim image carries no git, and uv-dynamic-versioning needs it to read the tags the
+    # version is derived from - which is the build job's whole point.
+    - apt-get update -qq && apt-get install -y --no-install-recommends git >/dev/null
+
+build:
+  stage: build
+  variables:
+    # GitLab clones are shallow by default, and a shallow clone carries no tag: without this the
+    # version comes out as 0.0.0.
+    GIT_DEPTH: "0"
+  script:
+    - uv build
+    - ls -la dist/
+  artifacts:
+    paths:
+      - dist/
+    expire_in: 1 week
+
+publish:
+  stage: publish
+  needs:
+    - job: build
+      artifacts: true
+  rules:
+    - if: "$CI_COMMIT_TAG"
+  script:
+    - uv publish
+      --publish-url "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/pypi"
+      --username gitlab-ci-token
+      --password "${CI_JOB_TOKEN}"
+      dist/*
